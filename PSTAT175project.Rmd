@@ -1,0 +1,155 @@
+---
+title: "PSTAT 175 Project"
+author: "Nicole Kang"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+date: "2025-06-02"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message =  FALSE)
+knitr::opts_chunk$set(warning =  FALSE)
+knitr::opts_chunk$set(error =  FALSE)
+bfcolor <- function(x, color) {
+  if (knitr::is_latex_output()) {
+    sprintf("\\textcolor{%s}{\\textbf{%s}}", color, x)
+  } else if (knitr::is_html_output()) {
+    sprintf("<span style='color: %s;'><b>%s</b></span>", color, x)
+  } else x
+}
+
+if (!require(KMsurv)) install.packages(KMsurv)
+if (!require(MASS)) install.packages(MASS)
+```
+
+```{r}
+library(KMsurv)
+library(survival)
+library(MASS)
+data(larynx)
+```
+
+# Introduction
+	
+Larynx cancer poses a serious threat among the male population, making up approximately one third of head and neck cancers (Kim, 2023). And while survival varies from patient to patient, various factors have been explored – the stage of cancer, time until death after diagnosis, age of patient, year of diagnosis, etc. Between the years 1970 and 1978, 90 male larynx cancer patients were evaluated for these exact factors in the Netherlands (Kardaun, 1983). 
+
+An elementary analysis of such factors was performed by O.Kardaun, analyzing the average survival time of patients, along with an estimate of the factor age on time and a comparison of the survival time to healthy individuals within the same age range of those affected. The aim of our analysis includes the exploration of other covariates, specifically the year of diagnosis. In this survival analysis, the failure time will be defined as the number of months from diagnosis until censorship, essentially representing survival time. As mentioned, this dataset specifies the stage of cancer (1-4), time (time in months until death), age (age of patient upon diagnosis), year of diagnosis, and the delta variable, indicating alive or deceased. 
+
+## Background and Objective
+Our aim is to determine whether improvements in medical care over the 1970s affected survival in laryngeal cancer patients. We define survival time as the number of months from diagnosis until either death or censoring.
+
+## Research Question and Hypothesis
+
+**Has the year of diagnosis influenced survival outcomes in laryngeal cancer patients during the 1970s?**
+
+- We hypothesize that survival improved over time due to medical advancements.To isolate the effect of year, we will explore diagyr as our main covariate of interest, while stratifying by age and stage to account for any confounding effects. This approach allows us to assess whether survival gains over time were truly due to advances in care rather than variation among patients.
+
+## Exploratory Data Analysis (EDA)
+
+```{r}
+summary(larynx)
+
+table(larynx$stage)
+```
+The summary statistics show that we have 90 male patients diagnosed with larynx cancer. Ages range from 41 to 86, with a median of 65 years. Cancer stages range from 1 to 4, and most patients are in Stage 1 (33 patients), followed by Stage 3 (27 patients). The variable delta indicates censoring, where 0 means the patient was alive at last follow-up and 1 means deceased. About 56% of the patients experienced death, so there is a moderate amount of censoring.
+
+*Figure 1. Histogram of patient age at diagnosis, showing most were diagnosed between 55–75 years old.*
+```{r}
+hist(larynx$age, main="Age at Diagnosis", xlab="Age", col="blue")
+```
+The histogram shows that most patients were diagnosed between the ages of 55 and 75, with a peak around 65. This is consistent with the fact that laryngeal cancer is more common in older adults. The distribution is slightly skewed to the right, indicating fewer diagnoses at older ages beyond 80.
+
+*Figure 2. Kaplan-Meier survival curve showing steady decline in survival probability over time.*
+```{r}
+km_fit <- survfit(Surv(time, delta) ~ 1, data = larynx)
+plot(km_fit, xlab="Months", ylab="Survival Probability", main="Overall Survival Curve")
+```
+The Kaplan-Meier survival curve shows a gradual decline in survival probability over time. Most deaths occur within the first 6 to 8 months after diagnosis. The curve flattens toward the end, reflecting the patients who were censored and survived longer. The dashed lines represent 95% confidence intervals, which widen over time due to fewer patients being at risk later in the study.
+
+# Model Fitting and Inference
+
+```{r}
+cox_fit <- coxph(Surv(time, delta) ~ diagyr + age + factor(stage), data = larynx)
+summary(cox_fit)
+```
+## Model Performance
+- The coefficient for diagyr is -0.018 with a hazard ratio (HR) of 0.982. This suggests that for each additional year, the hazard of death decreases by about 1.8%. However, the p-value is 0.812, which indicates that this effect is not statistically significant.
+- The coefficient for age is 0.019 (HR = 1.019), suggesting that each additional year of age increases the hazard by about 1.9%. Again, the p-value is 0.1922, so this effect is not statistically significant either.
+- Cancer stage was treated as a categorical variable with Stage 1 as the reference group. The hazard ratio for Stage 2 was 1.16, indicating a slightly higher risk compared to Stage 1, but the effect was not statistically significant (p = 0.744). Stage 3 had a hazard ratio of 1.91 with a borderline p-value of 0.070, suggesting a potential increase in hazard, though not conventionally significant at the 0.05 level. Stage 4 showed a substantial and statistically significant increase in hazard (p < 0.001), with a hazard ratio of 5.65, meaning that patients diagnosed at Stage 4 had over five times the risk of death compared to those diagnosed at Stage 1.
+- The Cox model achieved a concordance index of 0.674, indicating moderate discriminatory ability to correctly rank survival times. This value suggests that approximately 67.4% of the time, the model correctly predicts which of two randomly selected patients had a longer survival time. All three standard significance tests returned small p-values, suggesting that the overall model is significant and has explanatory power for survival outcomes.
+
+## Model Significance and Tests
+```{r}
+anova(cox_fit)
+```
+- Diagyr produced a negligible change in the log-likelihood (Chisq = 0.094, p = 0.759), suggesting no significant effect on survival.
+- Age improved model fit slightly (Chisq = 2.76, p = 0.097), indicating a marginal association with survival, although it is not statistically significant at the 0.05 level.
+- Cancer stage showed a substantial improvement in log-likelihood (Chisq = 15.52, p = 0.0014), strongly indicating that stage is a significant predictor of survival.
+- This confirms that cancer stage contributes the most to explaining survival differences among patients.
+
+## Multicollinearity Check
+```{r}
+cor(larynx[, c("age", "diagyr")])
+```
+We examined the correlation between age and diagyr to assess multicollinearity. The correlation coefficient was approximately -0.019, indicating virtually no linear association between these covariates. This confirms that both can be included in the model without multicollinearity concerns.
+
+# Assumptions and Diagnostics
+
+## PH Assumption Test Results
+```{r}
+zph <- cox.zph(cox_fit)
+print(zph)
+```
+## Residual Plots Analysis
+```{r}
+plot(zph)
+```
+
+## Implications for Model Validity
+- The global Schoenfeld test returned a p-value of 0.25, indicating no strong evidence to reject the proportional hazards assumption. Individual tests for diagyr, age, and stage also yielded non-significant p-values, supporting the conclusion that the PH assumption holds for this model. Residual plots showed no clear time trends, and the beta(t) lines fluctuated around 0. Thus, we can conclude that the proportional hazards assumption is met, validating the use of the Cox model.
+
+# Model Selection and Alternatives
+
+```{r}
+cox_null <- coxph(Surv(time, delta) ~ 1, data = larynx)
+
+step_model <- stepAIC(cox_null,
+                      scope = list(lower = ~1,
+                                   upper = ~ diagyr + age + factor(stage)),
+                      direction = "forward")
+summary(step_model)
+```
+## Final Fit Model and Interpretation
+We used forward stepwise selection based on AIC to identify a more efficient model. Starting from a null model, the algorithm evaluated the addition of each covariate. Based on the lowest AIC value, the best model retained only cancer stage as a predictor. This suggests that age and diagyr did not improve the model fit enough to justify their inclusion. The final model includes only stage, with Stage 4 showing a highly significant effect and a hazard ratio of 5.67. Stage 3 also shows a potential effect (p = 0.083), while Stage 2 remains non-significant. The AIC for the selected model (383.24) was notably lower than that of the full model (393.73), indicating a better balance of model fit and simplicity. This confirms that cancer stage alone is the most influential predictor of survival in this dataset.
+
+## Comparison with Full Model
+Compared to the full model, the reduced model provides nearly identical interpretive insights regarding the importance of cancer stage while simplifying the model. Although the full model included age and diagyr, their contributions were minimal and not statistically significant. The reduced model has a lower AIC and better parsimony, reinforcing that stage is the principal variable determining survival outcomes.
+
+## Advanced Cox Model
+```{r}
+cox_tvc <- coxph(Surv(time, delta) ~ tt(age) + factor(stage), data = larynx, 
+                 tt = function(x, t, ...) x * log(t))
+summary(cox_tvc)
+```
+To explore further analyses and implement advanced methods, we explored a time varying covariate model. While our main goal was to explore the year of diagnosis to draw themes regarding advancements in medical technology, we also examined whether the effect of age on survival changed over time. By modeling age as a time-varying coefficient using an interaction with log fold time, we tested if age influenced the hazard of death differently at various times. The results showed that the time-varying effect of age was not statistically significant, suggesting that age had a relatively stable effect across the survival period. This supports our focus on the year of diagnosis as the more impactful variable in evaluating potential improvements in treatment over the decade.
+
+# Conclusion and Discussion
+
+## Summary of Findings
+Cancer stage was the most significant predictor of survival. Later diagnosis years and age showed no strong effect. Patients with Stage 4 cancer had a drastically higher risk of death than those with Stage 1.
+
+## Limitations
+The dataset was limited in size (n = 90), and lacked treatment and comorbidity data. These missing covariates could explain additional variance in survival time.
+
+## Suggestions for Future Work
+Future studies could include treatment type, tumor size, and molecular data. Larger, more recent cohorts would help validate the findings and test for temporal trends more robustly.
+
+# Citations
+## References
+- Kardaun, O. (1983). Statistical survival analysis of male larynx-cancer patients – a case study.
+Statistica Neerlandica, 37, 103–125. https://doi.org/10.1111/j.1467-9574.1983.tb00806.x
+- “Laryngeal Cancer Symptoms, Causes and Survival Rate.” City of Hope, City of Hope, 26 May
+2023, www.cancercenter.com/cancer-types/throat-cancer/types/laryngeal-cancer. 
+
